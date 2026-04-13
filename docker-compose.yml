@@ -1,0 +1,10 @@
+services:
+  web:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      # 可选：AI 智能建议（不配置则该接口不可用，主对比功能仍正常）
+      # AI_PROVIDER: openai
+      # OPENAI_API_KEY: ${OPENAI_API_KEY}

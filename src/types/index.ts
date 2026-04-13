@@ -175,3 +175,24 @@ export interface DeviationReport {
   /** 总体偏差摘要 */
   summary: string;
 }
+
+// ============================================================
+// 智能定位（模板匹配） 相关类型
+// ============================================================
+
+/** 模板匹配（自动定位）结果 */
+export interface AutoMatchResult {
+  /** 匹配区域在全图中的坐标 */
+  matchRect: { x: number; y: number; width: number; height: number };
+  /** 匹配置信度 0~1 */
+  confidence: number;
+}
+
+/** InteractiveViewer 中的自动匹配叠加层信息 */
+export interface AutoMatchOverlay {
+  confidence: number;
+  fullActualUrl: string;
+  fullActualWidth: number;
+  fullActualHeight: number;
+  highlightRect: { x: number; y: number; width: number; height: number };
+}

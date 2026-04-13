@@ -17,6 +17,14 @@ const DEFAULT_OPTIONS: DiffOptions = {
   gapTolerance: 3,
 };
 
+/** 裁切区域（用于智能定位模式） */
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface UseImageDiffReturn {
   baseline: AppImageData;
   actual: AppImageData;
@@ -28,7 +36,7 @@ interface UseImageDiffReturn {
   actualImageData: React.RefObject<globalThis.ImageData | null>;
   setBaselineFile: (file: File) => Promise<void>;
   setActualFile: (file: File) => Promise<void>;
-  runDiff: (offset: Offset, options?: Partial<DiffOptions>) => void;
+  runDiff: (offset: Offset, options?: Partial<DiffOptions>, cropRect?: CropRect) => void;
 }
 
 export function useImageDiff(): UseImageDiffReturn {
@@ -73,43 +81,58 @@ export function useImageDiff(): UseImageDiffReturn {
   /**
    * 执行像素级比对
    *
-   * 核心流程：
-   * 1. 统一画布尺寸为两张图的最大宽高
-   * 2. 将两张图分别绘制到同尺寸的离屏 Canvas，应用偏移量
-   * 3. 调用 pixelmatch 逐像素比对，生成差异图
-   * 4. 提取差异热区、计算匹配度
+   * 两种模式：
+   * A. 全图模式 (cropRect 未传入) — 统一画布为两张图的最大宽高
+   * B. 智能定位模式 (cropRect 已传入) — 从全图裁切匹配区域，与设计稿同尺寸比对
    */
   const runDiff = useCallback(
-    (offset: Offset, options?: Partial<DiffOptions>) => {
+    (offset: Offset, options?: Partial<DiffOptions>, cropRect?: CropRect) => {
       if (!baseline.element || !actual.element) return;
 
       setIsProcessing(true);
 
-      // 使用 requestAnimationFrame 避免阻塞 UI
       requestAnimationFrame(() => {
         try {
           const opts = { ...DEFAULT_OPTIONS, ...options };
           const bImg = baseline.element!;
           const aImg = actual.element!;
 
-          // 画布尺寸取两图的最大值，确保不丢失任何区域
-          const canvasWidth = Math.max(bImg.naturalWidth, aImg.naturalWidth + Math.abs(offset.x));
-          const canvasHeight = Math.max(bImg.naturalHeight, aImg.naturalHeight + Math.abs(offset.y));
+          let canvasWidth: number;
+          let canvasHeight: number;
+          let baselinePixels: ImageData;
+          let actualPixels: ImageData;
 
-          // 将基准图绘制到画布（固定在原点）
-          const baselinePixels = imageToPixelData(bImg, canvasWidth, canvasHeight, 0, 0);
-          // 实际截图应用偏移量
-          const actualPixels = imageToPixelData(aImg, canvasWidth, canvasHeight, offset.x, offset.y);
+          if (cropRect) {
+            // --- 智能定位模式 ---
+            canvasWidth = bImg.naturalWidth;
+            canvasHeight = bImg.naturalHeight;
 
-          // 存储原始像素数据，供颜色拾取使用
+            baselinePixels = imageToPixelData(bImg, canvasWidth, canvasHeight, 0, 0);
+
+            const cropCanvas = document.createElement("canvas");
+            cropCanvas.width = canvasWidth;
+            cropCanvas.height = canvasHeight;
+            const cropCtx = cropCanvas.getContext("2d")!;
+            cropCtx.clearRect(0, 0, canvasWidth, canvasHeight);
+            cropCtx.drawImage(
+              aImg,
+              cropRect.x, cropRect.y, cropRect.width, cropRect.height,
+              0, 0, canvasWidth, canvasHeight
+            );
+            actualPixels = cropCtx.getImageData(0, 0, canvasWidth, canvasHeight);
+          } else {
+            // --- 全图模式 ---
+            canvasWidth = Math.max(bImg.naturalWidth, aImg.naturalWidth + Math.abs(offset.x));
+            canvasHeight = Math.max(bImg.naturalHeight, aImg.naturalHeight + Math.abs(offset.y));
+
+            baselinePixels = imageToPixelData(bImg, canvasWidth, canvasHeight, 0, 0);
+            actualPixels = imageToPixelData(aImg, canvasWidth, canvasHeight, offset.x, offset.y);
+          }
+
           baselineImageData.current = baselinePixels;
           actualImageData.current = actualPixels;
 
-          // 创建输出差异图的缓冲区
           const diffOutput = new ImageData(canvasWidth, canvasHeight);
-
-          // 由 gapTolerance (1-10) 映射 pixelmatch 的颜色容差 (0.01 ~ 0.2)
-          // 小容差 = 严格检测更多差异像素，大容差 = 忽略微小色差
           const pixelmatchThreshold = 0.01 + (opts.gapTolerance - 1) * 0.02;
 
           const diffPixelCount = pixelmatch(
@@ -128,9 +151,8 @@ export function useImageDiff(): UseImageDiffReturn {
           );
 
           const totalPixels = canvasWidth * canvasHeight;
-          const matchPercentage = ((1 - diffPixelCount / totalPixels) * 100);
+          const matchPercentage = (1 - diffPixelCount / totalPixels) * 100;
 
-          // 传入 gapTolerance 控制热区分割粒度
           const boundingBoxes = extractBoundingBoxes(diffOutput, opts.gapTolerance);
           const diffDataUrl = imageDataToDataUrl(diffOutput);
 
@@ -153,13 +175,6 @@ export function useImageDiff(): UseImageDiffReturn {
     },
     [baseline.element, actual.element]
   );
-
-  // 两张图都上传后自动执行首次比对
-  useEffect(() => {
-    if (baseline.element && actual.element) {
-      runDiff({ x: 0, y: 0 });
-    }
-  }, [baseline.element, actual.element, runDiff]);
 
   return {
     baseline,

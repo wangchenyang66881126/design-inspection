@@ -3,7 +3,7 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { TransformWrapper, TransformComponent, useTransformContext } from "react-zoom-pan-pinch";
 import { ZoomIn, ZoomOut, Maximize, RotateCcw } from "lucide-react";
-import type { CompareMode, DiffResult, HoverColorInfo } from "@/types";
+import type { CompareMode, DiffResult, HoverColorInfo, AutoMatchOverlay } from "@/types";
 import { getPixelColor } from "@/utils/imageUtils";
 
 /** 缩放百分比显示组件，必须在 TransformWrapper 内部使用 */
@@ -32,6 +32,7 @@ interface InteractiveViewerProps {
   baselineImageData: React.RefObject<globalThis.ImageData | null>;
   actualImageData: React.RefObject<globalThis.ImageData | null>;
   onHoverColor: (info: HoverColorInfo | null) => void;
+  autoMatchOverlay?: AutoMatchOverlay | null;
 }
 
 export default function InteractiveViewer({
@@ -43,6 +44,7 @@ export default function InteractiveViewer({
   baselineImageData,
   actualImageData,
   onHoverColor,
+  autoMatchOverlay,
 }: InteractiveViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [swipePosition, setSwipePosition] = useState(50);
@@ -129,12 +131,12 @@ export default function InteractiveViewer({
   }
 
   return (
-    <div className="flex-1 flex flex-col rounded-2xl bg-[#12121a] border border-[#2a2a3e] overflow-hidden">
-      {/* 缩放工具栏 */}
+    <div className="flex-1 flex flex-col rounded-2xl bg-[#12121a] border border-[#2a2a3e] overflow-hidden [&>div]:flex [&>div]:flex-col [&>div]:flex-1 [&>div]:min-h-0">
       <TransformWrapper
         initialScale={1}
-        minScale={0.1}
+        minScale={0.05}
         maxScale={30}
+        centerOnInit
         wheel={{ step: 0.15 }}
         doubleClick={{ mode: "zoomIn", step: 3 }}
         panning={{ disabled: mode === "swipe" && isDraggingSwipe }}
@@ -168,7 +170,7 @@ export default function InteractiveViewer({
             >
               <TransformComponent
                 wrapperStyle={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}
-                contentStyle={{ display: "flex", alignItems: "center", justifyContent: "center" }}
+                contentStyle={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}
               >
                 {/* 叠加模式：两张图重叠，通过透明度混合 */}
                 {mode === "overlay" && (
@@ -176,7 +178,7 @@ export default function InteractiveViewer({
                     <img
                       src={baselineUrl}
                       alt="设计稿"
-                      className="block max-w-full"
+                      className="block"
                       style={{ imageRendering: "pixelated" }}
                       draggable={false}
                     />
@@ -196,7 +198,7 @@ export default function InteractiveViewer({
                     <img
                       src={baselineUrl}
                       alt="设计稿"
-                      className="block max-w-full"
+                      className="block"
                       style={{ imageRendering: "pixelated" }}
                       draggable={false}
                     />
@@ -239,7 +241,7 @@ export default function InteractiveViewer({
                     <img
                       src={actualUrl}
                       alt="截图"
-                      className="block max-w-full"
+                      className="block"
                       style={{ imageRendering: "pixelated" }}
                       draggable={false}
                     />
@@ -283,6 +285,32 @@ export default function InteractiveViewer({
                   </div>
                 )}
               </TransformComponent>
+
+              {/* 智能定位迷你地图 */}
+              {autoMatchOverlay && (
+                <div className="absolute bottom-3 right-3 w-44 bg-[#0a0a0f]/90 rounded-lg border border-[#2a2a3e] overflow-hidden z-20 backdrop-blur-sm shadow-xl">
+                  <div className="relative">
+                    <img
+                      src={autoMatchOverlay.fullActualUrl}
+                      alt="全图"
+                      className="w-full opacity-50"
+                      draggable={false}
+                    />
+                    <div
+                      className="absolute border-2 border-[#5c7cfa] bg-[#5c7cfa]/15 rounded-sm pointer-events-none"
+                      style={{
+                        left: `${(autoMatchOverlay.highlightRect.x / autoMatchOverlay.fullActualWidth) * 100}%`,
+                        top: `${(autoMatchOverlay.highlightRect.y / autoMatchOverlay.fullActualHeight) * 100}%`,
+                        width: `${(autoMatchOverlay.highlightRect.width / autoMatchOverlay.fullActualWidth) * 100}%`,
+                        height: `${(autoMatchOverlay.highlightRect.height / autoMatchOverlay.fullActualHeight) * 100}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="px-2 py-1 text-[9px] text-[#9898b0] text-center">
+                    全图定位 · 置信度 {(autoMatchOverlay.confidence * 100).toFixed(0)}%
+                  </div>
+                </div>
+              )}
             </div>
           </>
         )}
